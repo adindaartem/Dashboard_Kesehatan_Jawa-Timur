@@ -2,7 +2,6 @@ import streamlit as st
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
-from sqlalchemy import create_engine
 
 # --- 1. PAGE CONFIG ---
 st.set_page_config(page_title="Dashboard Kesehatan Jatim 2025", page_icon="🏥", layout="wide")
@@ -51,25 +50,21 @@ KOORDINAT_JATIM = {
     "KOTA BATU": (-7.8712, 112.5269),
 }
 
-# --- 3. CONNECT TO MYSQL ---
-DB_USER = "root"
-DB_PASS = ""  # sesuaikan jika MySQL menggunakan password
-DB_HOST = "localhost"
-DB_PORT = "3306"
-DB_NAME = "db_kesehatan_jatim"
+# --- 3. CONNECT TO GOOGLE SHEETS ---
+# crashingoutttt
+SHEET_ID = "1THrO6CmCst3ES5RC-rprX-V6lqYwOy8CMPeFVBAnEY0"
 
-@st.cache_resource
-def get_engine():
-    return create_engine(f"mysql+pymysql://{DB_USER}:{DB_PASS}@{DB_HOST}:{DB_PORT}/{DB_NAME}")
+def read_gsheet(sheet_name):
+    url = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/gviz/tq?tqx=out:csv&sheet={sheet_name}"
+    return pd.read_csv(url)
 
 @st.cache_data(ttl=600)
 def load_data():
-    engine = get_engine()
-    df_kab = pd.read_sql("SELECT * FROM kabupaten_kota", engine)
-    df_rasio = pd.read_sql("SELECT * FROM rasio_spesialis", engine)
-    df_kelompok = pd.read_sql("SELECT * FROM kelompok_spesialis", engine)
-    df_kepeg = pd.read_sql("SELECT * FROM matriks_kepegawaian", engine)
-    df_detail = pd.read_sql("SELECT * FROM spesialis_detail_long", engine)
+    df_kab = read_gsheet("kabupaten_kota")
+    df_rasio = read_gsheet("rasio_spesialis")
+    df_kelompok = read_gsheet("kelompok_spesialis")
+    df_kepeg = read_gsheet("matriks_kepegawaian")
+    df_detail = read_gsheet("spesialis_detail_long")
 
     # Normalisasi nama wilayah agar penggabungan (merge) antar tabel akurat
     df_kab["key_nama"] = df_kab["nama"].str.upper().str.strip()
@@ -79,9 +74,10 @@ def load_data():
     df_detail["key_nama"] = df_detail["kabupaten_kota"].str.upper().str.strip()
 
     # Gabungkan tabel kabupaten_kota dengan rasio_spesialis
+    cols_drop = [c for c in ["id", "kabupaten_kota"] if c in df_rasio.columns]
     df_master = pd.merge(
         df_kab,
-        df_rasio.drop(columns=["id", "kabupaten_kota"]),
+        df_rasio.drop(columns=cols_drop),
         on="key_nama",
         how="left",
     )
@@ -101,7 +97,10 @@ def load_data():
 try:
     df, df_kelompok, df_kepeg, df_detail = load_data()
 except Exception as e:
-    st.error(f"Failed to connect to MySQL: {e}")
+    st.error(
+        f"Gagal memuat data dari Google Sheets. Pastikan SHEET_ID sudah benar, "
+        f"akses berbagi sudah 'Anyone with the link (Viewer)', dan nama 5 tab sesuai.\n\nDetail error: {e}"
+    )
     st.stop()
 
 # --- 4. SIDEBAR FILTERS ---
