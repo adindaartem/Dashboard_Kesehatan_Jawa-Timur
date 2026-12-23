@@ -5,11 +5,11 @@ import plotly.express as px
 # --- 1. PAGE CONFIG ---
 st.set_page_config(page_title="Dashboard Kesehatan Jatim 2025", page_icon="🏥", layout="wide")
 st.title("🏥 Dashboard Rumah Sakit & Tenaga Kesehatan Jawa Timur 2025")
-st.caption("Rasio tenaga kesehatan per 1.000 penduduk • Sumber: Profil Kesehatan Jatim, BPS, & SATUSEHAT SDMK")
+st.caption("Rasio tenaga kesehatan per 100.000 penduduk • Sumber: Profil Kesehatan Jatim, BPS, & SATUSEHAT SDMK")
 st.info(
     "**🎯 Tujuan Dashboard:** Memetakan sebaran fasilitas rumah sakit (RSU & RSK) serta menganalisis "
     "perbandingan rasio tenaga kesehatan (Perawat, Bidan, Kesmas, Kefarmasian, dan Dokter Spesialis) "
-    "per 1.000 penduduk di 38 kabupaten/kota Jawa Timur untuk mengidentifikasi kesenjangan layanan kesehatan."
+    "per 100.000 penduduk di 38 kabupaten/kota Jawa Timur untuk mengidentifikasi kesenjangan layanan kesehatan."
 )
 
 # --- 2. KAMUS KOORDINAT 38 KABUPATEN/KOTA JAWA TIMUR ---
@@ -55,8 +55,8 @@ KOORDINAT_JATIM = {
 }
 
 # --- 3. CONNECT TO GOOGLE SHEETS ---
-# crashcrashcrashh
-SHEET_ID = "1THrO6CmCst3ES5RC-rprX-V6lqYwOy8CMPeFVBAnEY0"
+# Ganti dengan ID Google Sheets kamu (bagian antara /d/ dan /edit di URL browser)
+SHEET_ID = "GANTI_DENGAN_ID_SPREADSHEET_KAMU"
 
 def read_gsheet(sheet_name):
     url = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/gviz/tq?tqx=out:csv&sheet={sheet_name}"
@@ -90,6 +90,18 @@ def load_data():
         on="key_nama",
         how="left",
     )
+
+    # Konversi seluruh rasio dari per 1.000 penduduk menjadi per 100.000 penduduk (dikali 100)
+    kolom_rasio = [
+        "rasio_perawat",
+        "rasio_bidan",
+        "rasio_kesmas",
+        "rasio_kefarmasian",
+        "rasio_per_1000_satusehat",
+    ]
+    for col in kolom_rasio:
+        if col in df_master.columns:
+            df_master[col] = pd.to_numeric(df_master[col], errors="coerce") * 100
 
     # Tambahkan koordinat lat/lon untuk peta
     df_master["lat"] = df_master["key_nama"].map(lambda x: KOORDINAT_JATIM.get(x, (None, None))[0])
@@ -163,7 +175,7 @@ col1, col2, col3, col4 = st.columns(4)
 col1.metric("Total RSU", f"{total_rsu:,}")
 col2.metric("Total RSK", f"{total_rsk:,}")
 col3.metric("Total Rumah Sakit", f"{total_rs:,}")
-col4.metric(f"Rata-rata {selected_label}", f"{avg_nakes:.2f}", "per 1.000 penduduk")
+col4.metric(f"Rata-rata {selected_label}", f"{avg_nakes:.2f}", "per 100.000 penduduk")
 
 st.divider()
 
@@ -178,7 +190,7 @@ tab_peta, tab1, tab2, tab3 = st.tabs([
 # --- TAB PETA PENYEBARAN ---
 with tab_peta:
     st.subheader(f"Peta Penyebaran Rasio {selected_label} & Fasilitas Rumah Sakit")
-    st.caption("Ukuran titik = Total Rumah Sakit (RSU + RSK) • Warna titik = Rasio Tenaga Kesehatan per 1.000 Penduduk")
+    st.caption("Ukuran titik = Total Rumah Sakit (RSU + RSK) • Warna titik = Rasio Tenaga Kesehatan per 100.000 Penduduk")
 
     map_df = filtered_df.dropna(subset=["lat", "lon"]).copy()
 
@@ -204,7 +216,7 @@ with tab_peta:
         zoom=7,
         center={"lat": -7.65, "lon": 112.75},
         map_style="open-street-map",
-        labels={selected_col: f"Rasio {selected_label}", "total_rs": "Total RS"},
+        labels={selected_col: f"Rasio {selected_label} (per 100rb)", "total_rs": "Total RS"},
         height=600,
     )
     fig_map.update_layout(margin={"r": 0, "t": 0, "l": 0, "b": 0})
@@ -215,7 +227,7 @@ with tab1:
     left_chart, right_chart = st.columns(2)
 
     with left_chart:
-        st.subheader(f"Peringkat Rasio {selected_label} (per 1.000 Penduduk)")
+        st.subheader(f"Peringkat Rasio {selected_label} (per 100.000 Penduduk)")
         rank_df = filtered_df.sort_values(by=selected_col, ascending=True)
         fig_rank = px.bar(
             rank_df,
@@ -225,7 +237,7 @@ with tab1:
             color="kategori",
             text_auto=".2f",
             height=620,
-            labels={"nama": "Kabupaten/Kota", selected_col: f"Rasio {selected_label}"},
+            labels={"nama": "Kabupaten/Kota", selected_col: f"Rasio {selected_label} (per 100.000 pddk)"},
         )
         fig_rank.add_vline(
             x=avg_nakes,
@@ -250,7 +262,7 @@ with tab1:
         st.plotly_chart(fig_rs, use_container_width=True)
 
     # --- CHARTS ROW 2 (SCATTER PLOT) ---
-    st.subheader(f"Korelasi Jumlah Rumah Sakit vs. Rasio {selected_label}")
+    st.subheader(f"Korelasi Jumlah Rumah Sakit vs. Rasio {selected_label} (per 100.000 Penduduk)")
     fig_scatter = px.scatter(
         filtered_df,
         x="total_rs",
@@ -266,7 +278,7 @@ with tab1:
         size="total_rs",
         labels={
             "total_rs": "Total Rumah Sakit (RSU + RSK)",
-            selected_col: f"Rasio {selected_label}",
+            selected_col: f"Rasio {selected_label} (per 100.000 pddk)",
         },
         height=450,
     )
@@ -275,7 +287,7 @@ with tab1:
     # --- REGION COMPARISON (ALL 4 NAKES + SPESIALIS SATUSEHAT) ---
     if len(selected_regions) >= 2:
         st.divider()
-        st.subheader("Perbandingan Tenaga Kesehatan Antar Wilayah Terpilih")
+        st.subheader("Perbandingan Tenaga Kesehatan Antar Wilayah Terpilih (per 100.000 Penduduk)")
 
         compare_df = filtered_df[
             [
@@ -289,7 +301,7 @@ with tab1:
         ].melt(
             id_vars="nama",
             var_name="Tenaga Kesehatan",
-            value_name="Rasio per 1.000 Penduduk",
+            value_name="Rasio per 100.000 Penduduk",
         )
 
         label_map = {
@@ -304,7 +316,7 @@ with tab1:
         fig_compare = px.bar(
             compare_df,
             x="Tenaga Kesehatan",
-            y="Rasio per 1.000 Penduduk",
+            y="Rasio per 100.000 Penduduk",
             color="nama",
             barmode="group",
             text_auto=".2f",
@@ -343,16 +355,16 @@ with tab1:
     if len(selected_regions) >= 2:
         st.info(
             f"**Ringkasan Perbandingan {len(selected_regions)} Wilayah Terpilih:**\n\n"
-            f"* **Rasio {selected_label} tertinggi:** **{row_max['nama']}** (`{row_max[selected_col]:.2f}` per 1.000 penduduk), "
+            f"* **Rasio {selected_label} tertinggi:** **{row_max['nama']}** (`{row_max[selected_col]:.2f}` per 100.000 penduduk), "
             f"unggul **`{selisih_rasio:.2f}` poin** dibanding yang terendah yaitu **{row_min['nama']}** (`{row_min[selected_col]:.2f}`).\n"
             f"* **Fasilitas Rumah Sakit terbanyak:** **{rs_max['nama']}** (`{int(rs_max['total_rs'])}` RS: {int(rs_max['jumlah_rs_umum'])} RSU & {int(rs_max['jumlah_rs_khusus'])} RSK), "
             f"sedangkan paling sedikit adalah **{rs_min['nama']}** (`{int(rs_min['total_rs'])}` RS).\n"
-            f"* **Rata-rata kelompok terpilih:** `{avg_nakes:.2f}` per 1.000 penduduk ({above_avg} wilayah di atas/sama dengan rata-rata, {below_avg} wilayah di bawah rata-rata)."
+            f"* **Rata-rata kelompok terpilih:** `{avg_nakes:.2f}` per 100.000 penduduk ({above_avg} wilayah di atas/sama dengan rata-rata, {below_avg} wilayah di bawah rata-rata)."
         )
     else:
         st.info(
             f"**Ringkasan Umum ({selected_kategori} — {len(filtered_df)} Wilayah):**\n\n"
-            f"* **Rasio {selected_label} tertinggi** berada di **{row_max['nama']}** (`{row_max[selected_col]:.2f}` per 1.000 penduduk), "
+            f"* **Rasio {selected_label} tertinggi** berada di **{row_max['nama']}** (`{row_max[selected_col]:.2f}` per 100.000 penduduk), "
             f"sedangkan **terendah** di **{row_min['nama']}** (`{row_min[selected_col]:.2f}`) — terdapat kesenjangan sebesar **`{selisih_rasio:.2f}` poin**.\n"
             f"* **Sebaran terhadap rata-rata (`{avg_nakes:.2f}`):** Sebanyak **{above_avg} wilayah** berada di atas atau sama dengan rata-rata, "
             f"dan **{below_avg} wilayah** masih berada di bawah rata-rata.\n"
@@ -362,7 +374,7 @@ with tab1:
         )
 
 with tab2:
-    st.subheader("Rasio Dokter Spesialis per 1.000 Penduduk (Data SATUSEHAT)")
+    st.subheader("Rasio Dokter Spesialis per 100.000 Penduduk (Data SATUSEHAT)")
     df_plot_spes = filtered_df.sort_values("rasio_per_1000_satusehat", ascending=False)
     fig_spes_rasio = px.bar(
         df_plot_spes,
@@ -370,7 +382,7 @@ with tab2:
         y="rasio_per_1000_satusehat",
         color="kategori",
         text_auto=".2f",
-        labels={"nama": "Kabupaten/Kota", "rasio_per_1000_satusehat": "Rasio per 1.000 Penduduk"},
+        labels={"nama": "Kabupaten/Kota", "rasio_per_1000_satusehat": "Rasio per 100.000 Penduduk"},
         height=420,
     )
     fig_spes_rasio.update_layout(xaxis_tickangle=-45)
@@ -408,5 +420,5 @@ with tab2:
             )
 
 with tab3:
-    st.subheader("Data Gabungan Kesehatan Jawa Timur")
+    st.subheader("Data Gabungan Kesehatan Jawa Timur (Rasio per 100.000 Penduduk)")
     st.dataframe(filtered_df, use_container_width=True, hide_index=True)
