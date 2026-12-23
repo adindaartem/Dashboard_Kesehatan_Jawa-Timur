@@ -1,7 +1,6 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
-import plotly.graph_objects as go
 
 # --- 1. PAGE CONFIG ---
 st.set_page_config(page_title="Dashboard Kesehatan Jatim 2025", page_icon="🏥", layout="wide")
@@ -51,7 +50,7 @@ KOORDINAT_JATIM = {
 }
 
 # --- 3. CONNECT TO GOOGLE SHEETS ---
-# crashingoutttt
+# crashcrashcrashh
 SHEET_ID = "1THrO6CmCst3ES5RC-rprX-V6lqYwOy8CMPeFVBAnEY0"
 
 def read_gsheet(sheet_name):
@@ -63,21 +62,26 @@ def load_data():
     df_kab = read_gsheet("kabupaten_kota")
     df_rasio = read_gsheet("rasio_spesialis")
     df_kelompok = read_gsheet("kelompok_spesialis")
-    df_kepeg = read_gsheet("matriks_kepegawaian")
     df_detail = read_gsheet("spesialis_detail_long")
 
     # Normalisasi nama wilayah agar penggabungan (merge) antar tabel akurat
     df_kab["key_nama"] = df_kab["nama"].str.upper().str.strip()
     df_rasio["key_nama"] = df_rasio["kabupaten_kota"].str.upper().str.strip()
     df_kelompok["key_nama"] = df_kelompok["kabupaten_kota"].str.upper().str.strip()
-    df_kepeg["key_nama"] = df_kepeg["kabupaten_kota"].str.upper().str.strip()
     df_detail["key_nama"] = df_detail["kabupaten_kota"].str.upper().str.strip()
 
-    # Gabungkan tabel kabupaten_kota dengan rasio_spesialis
-    cols_drop = [c for c in ["id", "kabupaten_kota"] if c in df_rasio.columns]
+    # Ambil hanya kolom SATUSEHAT dari tabel rasio_spesialis (tanpa kolom Dinkes)
+    cols_keep = [
+        c for c in [
+            "key_nama",
+            "dokter_spesialis_satusehat",
+            "rasio_per_1000_satusehat",
+            "peringkat_satusehat",
+        ] if c in df_rasio.columns
+    ]
     df_master = pd.merge(
         df_kab,
-        df_rasio.drop(columns=cols_drop),
+        df_rasio[cols_keep],
         on="key_nama",
         how="left",
     )
@@ -92,14 +96,15 @@ def load_data():
     )
     df_master["total_rs"] = df_master["jumlah_rs_umum"] + df_master["jumlah_rs_khusus"]
 
-    return df_master, df_kelompok, df_kepeg, df_detail
+    return df_master, df_kelompok, df_detail
 
 try:
-    df, df_kelompok, df_kepeg, df_detail = load_data()
+    df, df_kelompok, df_detail = load_data()
 except Exception as e:
     st.error(
         f"Gagal memuat data dari Google Sheets. Pastikan SHEET_ID sudah benar, "
-        f"akses berbagi sudah 'Anyone with the link (Viewer)', dan nama 5 tab sesuai.\n\nDetail error: {e}"
+        f"akses berbagi sudah 'Anyone with the link (Viewer)', dan nama 4 tab sesuai "
+        f"(kabupaten_kota, rasio_spesialis, kelompok_spesialis, spesialis_detail_long).\n\nDetail error: {e}"
     )
     st.stop()
 
@@ -112,7 +117,6 @@ nakes_options = {
     "Kesmas": "rasio_kesmas",
     "Kefarmasian": "rasio_kefarmasian",
     "Dokter Spesialis (SATUSEHAT)": "rasio_per_1000_satusehat",
-    "Dokter Spesialis (Dinkes)": "rasio_dinkes",
 }
 selected_label = st.sidebar.selectbox("Pilih Tenaga Kesehatan", list(nakes_options.keys()))
 selected_col = nakes_options[selected_label]
@@ -138,7 +142,6 @@ if selected_regions:
 
 key_selected = filtered_df["key_nama"].tolist()
 filtered_kelompok = df_kelompok[df_kelompok["key_nama"].isin(key_selected)]
-filtered_kepeg = df_kepeg[df_kepeg["key_nama"].isin(key_selected)]
 filtered_detail = df_detail[df_detail["key_nama"].isin(key_selected)]
 
 if filtered_df.empty:
@@ -160,11 +163,10 @@ col4.metric(f"Rata-rata {selected_label}", f"{avg_nakes:.2f}", "per 1.000 pendud
 st.divider()
 
 # --- 6. TABS NAVIGASI ---
-tab_peta, tab1, tab2, tab3, tab4 = st.tabs([
+tab_peta, tab1, tab2, tab3 = st.tabs([
     "🗺️ Peta Penyebaran",
     "📊 Peringkat, RS & Korelasi",
     "🩺 Sebaran Dokter Spesialis",
-    "🏢 Status Kepegawaian",
     "📋 Tabel Data Lengkap",
 ])
 
@@ -265,7 +267,7 @@ with tab1:
     )
     st.plotly_chart(fig_scatter, use_container_width=True)
 
-    # --- REGION COMPARISON (ALL 4 NAKES + SPESIALIS) ---
+    # --- REGION COMPARISON (ALL 4 NAKES + SPESIALIS SATUSEHAT) ---
     if len(selected_regions) >= 2:
         st.divider()
         st.subheader("Perbandingan Tenaga Kesehatan Antar Wilayah Terpilih")
@@ -355,81 +357,5 @@ with tab1:
         )
 
 with tab2:
-    st.subheader("Perbandingan Rasio Dokter Spesialis: SATUSEHAT vs Dinkes")
-    df_plot_spes = filtered_df.sort_values("rasio_per_1000_satusehat", ascending=False)
-    fig_comp = go.Figure()
-    fig_comp.add_trace(go.Bar(
-        x=df_plot_spes["nama"],
-        y=df_plot_spes["rasio_per_1000_satusehat"],
-        name="SATUSEHAT (per 1.000 pddk)",
-        marker_color="#1f77b4",
-    ))
-    fig_comp.add_trace(go.Bar(
-        x=df_plot_spes["nama"],
-        y=df_plot_spes["rasio_dinkes"],
-        name="Dinkes",
-        marker_color="#ff7f0e",
-    ))
-    fig_comp.update_layout(
-        barmode="group",
-        xaxis_tickangle=-45,
-        height=420,
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
-    )
-    st.plotly_chart(fig_comp, use_container_width=True)
-
-    c1, c2 = st.columns([3, 2])
-    with c1:
-        kolom_spes = [c for c in df_kelompok.columns if c not in ["id", "kabupaten_kota", "total", "key_nama"]]
-        sum_spes = filtered_kelompok[kolom_spes].sum().reset_index()
-        sum_spes.columns = ["Kelompok Spesialis", "Jumlah"]
-        sum_spes["Kelompok Spesialis"] = sum_spes["Kelompok Spesialis"].str.replace("_", " ").str.title()
-        sum_spes = sum_spes.sort_values("Jumlah", ascending=False).head(15)
-        fig_spes = px.bar(
-            sum_spes, x="Jumlah", y="Kelompok Spesialis", orientation="h",
-            color="Jumlah", color_continuous_scale="Blues",
-            title="Top 15 Kelompok Spesialis",
-            height=450,
-        )
-        fig_spes.update_layout(yaxis={"categoryorder": "total ascending"})
-        st.plotly_chart(fig_spes, use_container_width=True)
-
-    with c2:
-        st.markdown("**Cari Sebaran Jenis SDMK / Subspesialis**")
-        list_sdmk = sorted(filtered_detail["jenis_sdmk"].unique().tolist())
-        if list_sdmk:
-            pilih_sdmk = st.selectbox("Pilih Spesialis/Subspesialis:", list_sdmk)
-            df_sdmk_sub = filtered_detail[filtered_detail["jenis_sdmk"] == pilih_sdmk].sort_values("jumlah", ascending=False)
-            st.dataframe(
-                df_sdmk_sub[["kabupaten_kota", "jumlah"]].rename(
-                    columns={"kabupaten_kota": "Wilayah", "jumlah": "Jumlah"}
-                ),
-                hide_index=True,
-                use_container_width=True,
-                height=360,
-            )
-
-with tab3:
-    st.subheader("Komposisi Status Kepegawaian Dokter Spesialis")
-    kolom_kepeg = [c for c in df_kepeg.columns if c not in ["id", "kabupaten_kota", "total", "key_nama"]]
-    sum_kepeg = filtered_kepeg[kolom_kepeg].sum().reset_index()
-    sum_kepeg.columns = ["Status Kepegawaian", "Jumlah"]
-    sum_kepeg = sum_kepeg[sum_kepeg["Jumlah"] > 0].sort_values("Jumlah", ascending=False)
-    sum_kepeg["Status Kepegawaian"] = sum_kepeg["Status Kepegawaian"].str.replace("_", " ").str.upper()
-
-    fig_kepeg = px.bar(
-        sum_kepeg.head(12),
-        x="Status Kepegawaian",
-        y="Jumlah",
-        text_auto=True,
-        color="Jumlah",
-        color_continuous_scale="Purples",
-        title="Top 12 Status Kepegawaian",
-        height=450,
-    )
-    fig_kepeg.update_layout(xaxis_tickangle=-30)
-    st.plotly_chart(fig_kepeg, use_container_width=True)
-
-with tab4:
-    st.subheader("Data Gabungan Kesehatan Jawa Timur")
-    st.dataframe(filtered_df, use_container_width=True, hide_index=True)
+    st.subheader("Rasio Dokter Spesialis per 1.000 Penduduk (Data SATUSEHAT)")
+    df_plot_spes = filtered_df.sort_values("ras
