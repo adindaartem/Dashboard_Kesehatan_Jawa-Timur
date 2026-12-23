@@ -358,4 +358,50 @@ with tab1:
 
 with tab2:
     st.subheader("Rasio Dokter Spesialis per 1.000 Penduduk (Data SATUSEHAT)")
-    df_plot_spes = filtered_df.sort_values("ras
+    df_plot_spes = filtered_df.sort_values("rasio_per_1000_satusehat", ascending=False)
+    fig_spes_rasio = px.bar(
+        df_plot_spes,
+        x="nama",
+        y="rasio_per_1000_satusehat",
+        color="kategori",
+        text_auto=".2f",
+        labels={"nama": "Kabupaten/Kota", "rasio_per_1000_satusehat": "Rasio per 1.000 Penduduk"},
+        height=420,
+    )
+    fig_spes_rasio.update_layout(xaxis_tickangle=-45)
+    st.plotly_chart(fig_spes_rasio, use_container_width=True)
+
+    c1, c2 = st.columns([3, 2])
+    with c1:
+        kolom_spes = [c for c in df_kelompok.columns if c not in ["id", "kabupaten_kota", "total", "key_nama"]]
+        sum_spes = filtered_kelompok[kolom_spes].sum().reset_index()
+        sum_spes.columns = ["Kelompok Spesialis", "Jumlah"]
+        sum_spes["Kelompok Spesialis"] = sum_spes["Kelompok Spesialis"].str.replace("_", " ").str.title()
+        sum_spes = sum_spes.sort_values("Jumlah", ascending=False).head(15)
+        fig_spes = px.bar(
+            sum_spes, x="Jumlah", y="Kelompok Spesialis", orientation="h",
+            color="Jumlah", color_continuous_scale="Blues",
+            title="Top 15 Kelompok Spesialis",
+            height=450,
+        )
+        fig_spes.update_layout(yaxis={"categoryorder": "total ascending"})
+        st.plotly_chart(fig_spes, use_container_width=True)
+
+    with c2:
+        st.markdown("**Cari Sebaran Jenis SDMK / Subspesialis**")
+        list_sdmk = sorted(filtered_detail["jenis_sdmk"].unique().tolist())
+        if list_sdmk:
+            pilih_sdmk = st.selectbox("Pilih Spesialis/Subspesialis:", list_sdmk)
+            df_sdmk_sub = filtered_detail[filtered_detail["jenis_sdmk"] == pilih_sdmk].sort_values("jumlah", ascending=False)
+            st.dataframe(
+                df_sdmk_sub[["kabupaten_kota", "jumlah"]].rename(
+                    columns={"kabupaten_kota": "Wilayah", "jumlah": "Jumlah"}
+                ),
+                hide_index=True,
+                use_container_width=True,
+                height=360,
+            )
+
+with tab3:
+    st.subheader("Data Gabungan Kesehatan Jawa Timur")
+    st.dataframe(filtered_df, use_container_width=True, hide_index=True)
