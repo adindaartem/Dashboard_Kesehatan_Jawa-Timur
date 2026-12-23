@@ -57,7 +57,7 @@ KOORDINAT_JATIM = {
 }
 
 # --- 3. CONNECT TO GOOGLE SHEETS ---
-# Ganti dengan ID Google Sheets kamu (bagian antara /d/ dan /edit di URL browser)
+# aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 SHEET_ID = "1THrO6CmCst3ES5RC-rprX-V6lqYwOy8CMPeFVBAnEY0"
 
 def read_gsheet(sheet_name):
@@ -105,6 +105,9 @@ def load_data():
         if col in df_master.columns:
             df_master[col] = pd.to_numeric(df_master[col], errors="coerce") * 100
 
+    # Tambahkan kolom rata-rata gabungan 5 nakes untuk mode "Semua Tenaga Kesehatan"
+    df_master["rata_rata_semua_nakes"] = df_master[kolom_rasio].mean(axis=1)
+
     # Tambahkan koordinat lat/lon untuk peta
     df_master["lat"] = df_master["key_nama"].map(lambda x: KOORDINAT_JATIM.get(x, (None, None))[0])
     df_master["lon"] = df_master["key_nama"].map(lambda x: KOORDINAT_JATIM.get(x, (None, None))[1])
@@ -131,6 +134,7 @@ except Exception as e:
 st.sidebar.header("Filter Dashboard")
 
 nakes_options = {
+    "Semua Tenaga Kesehatan (Perbandingan)": "ALL",
     "Perawat": "rasio_perawat",
     "Bidan": "rasio_bidan",
     "Kesmas": "rasio_kesmas",
@@ -139,6 +143,19 @@ nakes_options = {
 }
 selected_label = st.sidebar.selectbox("Pilih Tenaga Kesehatan", list(nakes_options.keys()))
 selected_col = nakes_options[selected_label]
+is_compare_all = selected_col == "ALL"
+
+# Untuk grafik tunggal seperti peta & scatter plot saat mode "Semua", gunakan rata-rata gabungan
+active_metric_col = "rata_rata_semua_nakes" if is_compare_all else selected_col
+active_metric_label = "Rata-rata 5 Nakes" if is_compare_all else selected_label
+
+label_map_nakes = {
+    "rasio_perawat": "Perawat",
+    "rasio_bidan": "Bidan",
+    "rasio_kesmas": "Kesmas",
+    "rasio_kefarmasian": "Kefarmasian",
+    "rasio_per_1000_satusehat": "Spesialis (SATUSEHAT)",
+}
 
 kategori_options = ["Semua"] + sorted(df["kategori"].dropna().unique().tolist())
 selected_kategori = st.sidebar.selectbox("Kategori Wilayah", kategori_options)
@@ -171,13 +188,16 @@ if filtered_df.empty:
 total_rsu = int(filtered_df["jumlah_rs_umum"].sum())
 total_rsk = int(filtered_df["jumlah_rs_khusus"].sum())
 total_rs = total_rsu + total_rsk
-avg_nakes = filtered_df[selected_col].mean()
+avg_nakes = filtered_df[active_metric_col].mean()
 
 col1, col2, col3, col4 = st.columns(4)
 col1.metric("Total RSU", f"{total_rsu:,}")
 col2.metric("Total RSK", f"{total_rsk:,}")
 col3.metric("Total Rumah Sakit", f"{total_rs:,}")
-col4.metric(f"Rata-rata {selected_label}", f"{avg_nakes:.2f}", "per 100.000 penduduk")
+if is_compare_all:
+    col4.metric("Rata-rata 5 Nakes", f"{avg_nakes:.2f}", "per 100.000 penduduk")
+else:
+    col4.metric(f"Rata-rata {selected_label}", f"{avg_nakes:.2f}", "per 100.000 penduduk")
 
 st.divider()
 
@@ -192,55 +212,126 @@ tab_peta, tab1, tab2, tab_kmeans, tab3 = st.tabs([
 
 # --- TAB PETA PENYEBARAN ---
 with tab_peta:
-    st.subheader(f"Peta Penyebaran Rasio {selected_label} & Fasilitas Rumah Sakit")
-    st.caption("Ukuran titik = Total Rumah Sakit (RSU + RSK) • Warna titik = Rasio Tenaga Kesehatan per 100.000 Penduduk")
+    st.subheader(f"Peta Penyebaran Rasio {active_metric_label} & Fasilitas Rumah Sakit")
+    st.caption(
+        "Ukuran titik = Total Rumah Sakit (RSU + RSK) • "
+        f"Warna titik = Rasio {active_metric_label} per 100.000 Penduduk"
+    )
 
     map_df = filtered_df.dropna(subset=["lat", "lon"]).copy()
+
+    hover_cols = {
+        "lat": False,
+        "lon": False,
+        "kategori": True,
+        "jumlah_penduduk": ":,",
+        "jumlah_rs_umum": True,
+        "jumlah_rs_khusus": True,
+        "total_rs": True,
+    }
+    if is_compare_all:
+        hover_cols.update({
+            "rasio_perawat": ":.2f",
+            "rasio_bidan": ":.2f",
+            "rasio_kesmas": ":.2f",
+            "rasio_kefarmasian": ":.2f",
+            "rasio_per_1000_satusehat": ":.2f",
+            "rata_rata_semua_nakes": ":.2f",
+        })
+    else:
+        hover_cols[active_metric_col] = ":.2f"
 
     fig_map = px.scatter_map(
         map_df,
         lat="lat",
         lon="lon",
         size="total_rs",
-        color=selected_col,
+        color=active_metric_col,
         hover_name="nama",
-        hover_data={
-            "lat": False,
-            "lon": False,
-            "kategori": True,
-            "jumlah_penduduk": ":,",
-            "jumlah_rs_umum": True,
-            "jumlah_rs_khusus": True,
-            "total_rs": True,
-            selected_col: ":.2f",
-        },
+        hover_data=hover_cols,
         color_continuous_scale="Turbo",
         size_max=40,
         zoom=7,
         center={"lat": -7.65, "lon": 112.75},
         map_style="open-street-map",
-        labels={selected_col: f"Rasio {selected_label} (per 100rb)", "total_rs": "Total RS"},
+        labels={active_metric_col: f"Rasio {active_metric_label} (per 100rb)", "total_rs": "Total RS"},
         height=600,
     )
     fig_map.update_layout(margin={"r": 0, "t": 0, "l": 0, "b": 0})
     st.plotly_chart(fig_map, use_container_width=True)
 
 with tab1:
+    # --- MODE PERBANDINGAN SEMUA NAKES ---
+    if is_compare_all:
+        st.subheader("Perbandingan Seluruh Tenaga Kesehatan (per 100.000 Penduduk)")
+        compare_all_df = filtered_df[
+            [
+                "nama",
+                "rasio_perawat",
+                "rasio_bidan",
+                "rasio_kesmas",
+                "rasio_kefarmasian",
+                "rasio_per_1000_satusehat",
+            ]
+        ].melt(
+            id_vars="nama",
+            var_name="Tenaga Kesehatan",
+            value_name="Rasio per 100.000 Penduduk",
+        )
+        compare_all_df["Tenaga Kesehatan"] = compare_all_df["Tenaga Kesehatan"].map(label_map_nakes)
+
+        if len(selected_regions) >= 1 and len(selected_regions) <= 6:
+            fig_all = px.bar(
+                compare_all_df,
+                x="Tenaga Kesehatan",
+                y="Rasio per 100.000 Penduduk",
+                color="nama",
+                barmode="group",
+                text_auto=".2f",
+                labels={"nama": "Wilayah"},
+                height=460,
+            )
+        else:
+            fig_all = px.bar(
+                compare_all_df,
+                x="nama",
+                y="Rasio per 100.000 Penduduk",
+                color="Tenaga Kesehatan",
+                barmode="group",
+                labels={"nama": "Kabupaten/Kota"},
+                height=500,
+            )
+            fig_all.update_layout(xaxis_tickangle=-45)
+        st.plotly_chart(fig_all, use_container_width=True)
+
+        st.markdown("**Ringkasan Rata-Rata per Jenis Tenaga Kesehatan (per 100.000 Penduduk)**")
+        avg_all_df = pd.DataFrame({
+            "Tenaga Kesehatan": list(label_map_nakes.values()),
+            "Rata-rata": [filtered_df[c].mean() for c in label_map_nakes.keys()],
+            "Tertinggi": [filtered_df[c].max() for c in label_map_nakes.keys()],
+            "Wilayah Tertinggi": [filtered_df.loc[filtered_df[c].idxmax(), "nama"] for c in label_map_nakes.keys()],
+            "Terendah": [filtered_df[c].min() for c in label_map_nakes.keys()],
+            "Wilayah Terendah": [filtered_df.loc[filtered_df[c].idxmin(), "nama"] for c in label_map_nakes.keys()],
+        })
+        avg_all_df[["Rata-rata", "Tertinggi", "Terendah"]] = avg_all_df[["Rata-rata", "Tertinggi", "Terendah"]].round(2)
+        st.dataframe(avg_all_df, use_container_width=True, hide_index=True)
+        st.divider()
+
     # --- CHARTS ROW 1 ---
     left_chart, right_chart = st.columns(2)
 
     with left_chart:
-        st.subheader(f"Peringkat Rasio {selected_label} (per 100.000 Penduduk)")
-        rank_df = filtered_df.sort_values(by=selected_col, ascending=True)
+        st.subheader(f"Peringkat Rasio {active_metric_label} (per 100.000 Penduduk)")
+        rank_df = filtered_df.sort_values(by=active_metric_col, ascending=True)
         fig_rank = px.bar(
             rank_df,
-            x=selected_col,
+            x=active_metric_col,
             y="nama",
             orientation="h",
             color="kategori",
             text_auto=".2f",
             height=620,
-            labels={"nama": "Kabupaten/Kota", selected_col: f"Rasio {selected_label} (per 100.000 pddk)"},
+            labels={"nama": "Kabupaten/Kota", active_metric_col: f"Rasio {active_metric_label} (per 100.000 pddk)"},
         )
         fig_rank.add_vline(
             x=avg_nakes,
@@ -265,30 +356,30 @@ with tab1:
         st.plotly_chart(fig_rs, use_container_width=True)
 
     # --- CHARTS ROW 2 (SCATTER PLOT) ---
-    st.subheader(f"Korelasi Jumlah Rumah Sakit vs. Rasio {selected_label} (per 100.000 Penduduk)")
+    st.subheader(f"Korelasi Jumlah Rumah Sakit vs. Rasio {active_metric_label} (per 100.000 Penduduk)")
     fig_scatter = px.scatter(
         filtered_df,
         x="total_rs",
-        y=selected_col,
+        y=active_metric_col,
         color="kategori",
         hover_name="nama",
         hover_data={
             "jumlah_penduduk": ":,",
             "jumlah_rs_umum": True,
             "jumlah_rs_khusus": True,
-            selected_col: ":.2f",
+            active_metric_col: ":.2f",
         },
         size="total_rs",
         labels={
             "total_rs": "Total Rumah Sakit (RSU + RSK)",
-            selected_col: f"Rasio {selected_label} (per 100.000 pddk)",
+            active_metric_col: f"Rasio {active_metric_label} (per 100.000 pddk)",
         },
         height=450,
     )
     st.plotly_chart(fig_scatter, use_container_width=True)
 
-    # --- REGION COMPARISON (ALL 4 NAKES + SPESIALIS SATUSEHAT) ---
-    if len(selected_regions) >= 2:
+    # --- REGION COMPARISON (SAAT MEMILIH >= 2 WILAYAH DI MODE SATUAN) ---
+    if not is_compare_all and len(selected_regions) >= 2:
         st.divider()
         st.subheader("Perbandingan Tenaga Kesehatan Antar Wilayah Terpilih (per 100.000 Penduduk)")
 
@@ -306,15 +397,7 @@ with tab1:
             var_name="Tenaga Kesehatan",
             value_name="Rasio per 100.000 Penduduk",
         )
-
-        label_map = {
-            "rasio_perawat": "Perawat",
-            "rasio_bidan": "Bidan",
-            "rasio_kesmas": "Kesmas",
-            "rasio_kefarmasian": "Kefarmasian",
-            "rasio_per_1000_satusehat": "Spesialis (SATUSEHAT)",
-        }
-        compare_df["Tenaga Kesehatan"] = compare_df["Tenaga Kesehatan"].map(label_map)
+        compare_df["Tenaga Kesehatan"] = compare_df["Tenaga Kesehatan"].map(label_map_nakes)
 
         fig_compare = px.bar(
             compare_df,
@@ -332,16 +415,16 @@ with tab1:
     st.divider()
     st.subheader("📝 Kesimpulan Perbandingan")
 
-    row_max = filtered_df.loc[filtered_df[selected_col].idxmax()]
-    row_min = filtered_df.loc[filtered_df[selected_col].idxmin()]
+    row_max = filtered_df.loc[filtered_df[active_metric_col].idxmax()]
+    row_min = filtered_df.loc[filtered_df[active_metric_col].idxmin()]
     rs_max = filtered_df.loc[filtered_df["total_rs"].idxmax()]
     rs_min = filtered_df.loc[filtered_df["total_rs"].idxmin()]
-    selisih_rasio = row_max[selected_col] - row_min[selected_col]
-    above_avg = (filtered_df[selected_col] >= avg_nakes).sum()
-    below_avg = (filtered_df[selected_col] < avg_nakes).sum()
+    selisih_rasio = row_max[active_metric_col] - row_min[active_metric_col]
+    above_avg = (filtered_df[active_metric_col] >= avg_nakes).sum()
+    below_avg = (filtered_df[active_metric_col] < avg_nakes).sum()
 
-    if len(filtered_df) >= 2 and filtered_df["total_rs"].std() > 0 and filtered_df[selected_col].std() > 0:
-        corr_val = filtered_df["total_rs"].corr(filtered_df[selected_col])
+    if len(filtered_df) >= 2 and filtered_df["total_rs"].std() > 0 and filtered_df[active_metric_col].std() > 0:
+        corr_val = filtered_df["total_rs"].corr(filtered_df[active_metric_col])
         if corr_val >= 0.5:
             corr_desc = f"positif kuat (r = {corr_val:.2f})"
         elif corr_val >= 0.2:
@@ -358,8 +441,8 @@ with tab1:
     if len(selected_regions) >= 2:
         st.info(
             f"**Ringkasan Perbandingan {len(selected_regions)} Wilayah Terpilih:**\n\n"
-            f"* **Rasio {selected_label} tertinggi:** **{row_max['nama']}** (`{row_max[selected_col]:.2f}` per 100.000 penduduk), "
-            f"unggul **`{selisih_rasio:.2f}` poin** dibanding yang terendah yaitu **{row_min['nama']}** (`{row_min[selected_col]:.2f}`).\n"
+            f"* **Rasio {active_metric_label} tertinggi:** **{row_max['nama']}** (`{row_max[active_metric_col]:.2f}` per 100.000 penduduk), "
+            f"unggul **`{selisih_rasio:.2f}` poin** dibanding yang terendah yaitu **{row_min['nama']}** (`{row_min[active_metric_col]:.2f}`).\n"
             f"* **Fasilitas Rumah Sakit terbanyak:** **{rs_max['nama']}** (`{int(rs_max['total_rs'])}` RS: {int(rs_max['jumlah_rs_umum'])} RSU & {int(rs_max['jumlah_rs_khusus'])} RSK), "
             f"sedangkan paling sedikit adalah **{rs_min['nama']}** (`{int(rs_min['total_rs'])}` RS).\n"
             f"* **Rata-rata kelompok terpilih:** `{avg_nakes:.2f}` per 100.000 penduduk ({above_avg} wilayah di atas/sama dengan rata-rata, {below_avg} wilayah di bawah rata-rata)."
@@ -367,13 +450,13 @@ with tab1:
     else:
         st.info(
             f"**Ringkasan Umum ({selected_kategori} — {len(filtered_df)} Wilayah):**\n\n"
-            f"* **Rasio {selected_label} tertinggi** berada di **{row_max['nama']}** (`{row_max[selected_col]:.2f}` per 100.000 penduduk), "
-            f"sedangkan **terendah** di **{row_min['nama']}** (`{row_min[selected_col]:.2f}`) — terdapat kesenjangan sebesar **`{selisih_rasio:.2f}` poin**.\n"
+            f"* **Rasio {active_metric_label} tertinggi** berada di **{row_max['nama']}** (`{row_max[active_metric_col]:.2f}` per 100.000 penduduk), "
+            f"sedangkan **terendah** di **{row_min['nama']}** (`{row_min[active_metric_col]:.2f}`) — terdapat kesenjangan sebesar **`{selisih_rasio:.2f}` poin**.\n"
             f"* **Sebaran terhadap rata-rata (`{avg_nakes:.2f}`):** Sebanyak **{above_avg} wilayah** berada di atas atau sama dengan rata-rata, "
             f"dan **{below_avg} wilayah** masih berada di bawah rata-rata.\n"
             f"* **Jumlah Rumah Sakit terbanyak** dimiliki oleh **{rs_max['nama']}** (`{int(rs_max['total_rs'])}` RS), "
             f"dan paling sedikit di **{rs_min['nama']}** (`{int(rs_min['total_rs'])}` RS).\n"
-            f"* **Pola Korelasi (Scatter Plot):** Hubungan antara Total Rumah Sakit dan Rasio {selected_label} bersifat **{corr_desc}**."
+            f"* **Pola Korelasi (Scatter Plot):** Hubungan antara Total Rumah Sakit dan Rasio {active_metric_label} bersifat **{corr_desc}**."
         )
 
 with tab2:
@@ -491,19 +574,19 @@ with tab_kmeans:
         st.plotly_chart(fig_kmap, use_container_width=True)
 
     with col_scat:
-        st.markdown(f"**Visualisasi Klaster: Total RS vs Rasio {selected_label}**")
+        st.markdown(f"**Visualisasi Klaster: Total RS vs Rasio {active_metric_label}**")
         fig_kscat = px.scatter(
             cluster_df,
             x="total_rs",
-            y=selected_col,
+            y=active_metric_col,
             color="Segmen",
             size="total_rs",
             hover_name="nama",
-            hover_data={"kategori": True, selected_col: ":.2f", "total_rs": True},
+            hover_data={"kategori": True, active_metric_col: ":.2f", "total_rs": True},
             category_orders={"Segmen": sorted(cluster_df["Segmen"].unique())},
             labels={
                 "total_rs": "Total Rumah Sakit (RSU + RSK)",
-                selected_col: f"Rasio {selected_label} (per 100.000 pddk)",
+                active_metric_col: f"Rasio {active_metric_label} (per 100.000 pddk)",
             },
             height=450,
         )
