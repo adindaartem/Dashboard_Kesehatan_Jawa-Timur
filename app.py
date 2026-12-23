@@ -55,8 +55,8 @@ KOORDINAT_JATIM = {
 }
 
 # --- 3. CONNECT TO GOOGLE SHEETS ---
-# Ganti dengan ID Google Sheets kamu (bagian antara /d/ dan /edit di URL browser)
-SHEET_ID = "GANTI_DENGAN_ID_SPREADSHEET_KAMU"
+# piwpiwpiw
+SHEET_ID = "1THrO6CmCst3ES5RC-rprX-V6lqYwOy8CMPeFVBAnEY0"
 
 def read_gsheet(sheet_name):
     url = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/gviz/tq?tqx=out:csv&sheet={sheet_name}"
