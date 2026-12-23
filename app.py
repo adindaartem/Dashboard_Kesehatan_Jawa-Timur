@@ -6,6 +6,11 @@ import plotly.express as px
 st.set_page_config(page_title="Dashboard Kesehatan Jatim 2025", page_icon="🏥", layout="wide")
 st.title("🏥 Dashboard Rumah Sakit & Tenaga Kesehatan Jawa Timur 2025")
 st.caption("Rasio tenaga kesehatan per 1.000 penduduk • Sumber: Profil Kesehatan Jatim, BPS, & SATUSEHAT SDMK")
+st.info(
+    "**🎯 Tujuan Dashboard:** Memetakan sebaran fasilitas rumah sakit (RSU & RSK) serta menganalisis "
+    "perbandingan rasio tenaga kesehatan (Perawat, Bidan, Kesmas, Kefarmasian, dan Dokter Spesialis) "
+    "per 1.000 penduduk di 38 kabupaten/kota Jawa Timur untuk mengidentifikasi kesenjangan layanan kesehatan."
+)
 
 # --- 2. KAMUS KOORDINAT 38 KABUPATEN/KOTA JAWA TIMUR ---
 KOORDINAT_JATIM = {
