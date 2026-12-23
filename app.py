@@ -1,6 +1,8 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
+from sklearn.preprocessing import StandardScaler
+from sklearn.cluster import KMeans
 
 # --- 1. PAGE CONFIG ---
 st.set_page_config(page_title="Dashboard Kesehatan Jatim 2025", page_icon="🏥", layout="wide")
@@ -55,7 +57,7 @@ KOORDINAT_JATIM = {
 }
 
 # --- 3. CONNECT TO GOOGLE SHEETS ---
-# piwpiwpiw
+# Ganti dengan ID Google Sheets kamu (bagian antara /d/ dan /edit di URL browser)
 SHEET_ID = "1THrO6CmCst3ES5RC-rprX-V6lqYwOy8CMPeFVBAnEY0"
 
 def read_gsheet(sheet_name):
@@ -180,10 +182,11 @@ col4.metric(f"Rata-rata {selected_label}", f"{avg_nakes:.2f}", "per 100.000 pend
 st.divider()
 
 # --- 6. TABS NAVIGASI ---
-tab_peta, tab1, tab2, tab3 = st.tabs([
+tab_peta, tab1, tab2, tab_kmeans, tab3 = st.tabs([
     "🗺️ Peta Penyebaran",
     "📊 Peringkat, RS & Korelasi",
     "🩺 Sebaran Dokter Spesialis",
+    "🧩 Segmentasi Wilayah (K-Means)",
     "📋 Tabel Data Lengkap",
 ])
 
@@ -418,6 +421,121 @@ with tab2:
                 use_container_width=True,
                 height=360,
             )
+
+# --- TAB SEGMENTASI WILAYAH (K-MEANS) ---
+with tab_kmeans:
+    st.subheader("🧩 Segmentasi Wilayah Menggunakan K-Means Clustering")
+    st.caption(
+        "Mengelompokkan 38 Kabupaten/Kota Jawa Timur berdasarkan kemiripan rasio tenaga kesehatan "
+        "(per 100.000 penduduk) dan total fasilitas rumah sakit setelah proses standardisasi (StandardScaler)."
+    )
+
+    k_clusters = st.slider("Pilih Jumlah Klaster (k)", min_value=2, max_value=5, value=3, step=1)
+
+    fitur_kmeans = [
+        "rasio_perawat",
+        "rasio_bidan",
+        "rasio_kesmas",
+        "rasio_kefarmasian",
+        "rasio_per_1000_satusehat",
+        "total_rs",
+    ]
+    cluster_df = df.dropna(subset=fitur_kmeans).copy()
+
+    scaler = StandardScaler()
+    X_scaled = scaler.fit_transform(cluster_df[fitur_kmeans])
+
+    kmeans = KMeans(n_clusters=k_clusters, random_state=42, n_init=10)
+    cluster_df["cluster_raw"] = kmeans.fit_predict(X_scaled)
+
+    # Urutkan nomor klaster berdasarkan rata-rata gabungan (dari terendah ke tertinggi)
+    cluster_score = cluster_df.groupby("cluster_raw")[fitur_kmeans].mean().mean(axis=1).sort_values()
+    rank_map = {old_id: new_id for new_id, old_id in enumerate(cluster_score.index)}
+    cluster_df["cluster_rank"] = cluster_df["cluster_raw"].map(rank_map)
+
+    nama_klaster_map = {
+        2: {0: "Klaster 1 - Rendah", 1: "Klaster 2 - Tinggi"},
+        3: {0: "Klaster 1 - Rendah", 1: "Klaster 2 - Sedang", 2: "Klaster 3 - Tinggi"},
+        4: {0: "Klaster 1 - Sangat Rendah", 1: "Klaster 2 - Sedang", 2: "Klaster 3 - Tinggi", 3: "Klaster 4 - Pusat Layanan"},
+        5: {0: "Klaster 1 - Sangat Rendah", 1: "Klaster 2 - Rendah", 2: "Klaster 3 - Sedang", 3: "Klaster 4 - Tinggi", 4: "Klaster 5 - Pusat Layanan"},
+    }
+    cluster_df["Segmen"] = cluster_df["cluster_rank"].map(nama_klaster_map[k_clusters])
+
+    # Visualisasi Peta & Scatter Plot Klaster
+    col_map, col_scat = st.columns(2)
+    with col_map:
+        st.markdown("**Peta Sebaran Klaster K-Means**")
+        fig_kmap = px.scatter_map(
+            cluster_df.dropna(subset=["lat", "lon"]),
+            lat="lat",
+            lon="lon",
+            color="Segmen",
+            size="total_rs",
+            hover_name="nama",
+            hover_data={
+                "lat": False,
+                "lon": False,
+                "kategori": True,
+                "total_rs": True,
+                "rasio_perawat": ":.2f",
+                "rasio_per_1000_satusehat": ":.2f",
+            },
+            category_orders={"Segmen": sorted(cluster_df["Segmen"].unique())},
+            size_max=35,
+            zoom=6.8,
+            center={"lat": -7.65, "lon": 112.75},
+            map_style="open-street-map",
+            height=450,
+        )
+        fig_kmap.update_layout(margin={"r": 0, "t": 0, "l": 0, "b": 0}, legend=dict(orientation="h", y=-0.05))
+        st.plotly_chart(fig_kmap, use_container_width=True)
+
+    with col_scat:
+        st.markdown(f"**Visualisasi Klaster: Total RS vs Rasio {selected_label}**")
+        fig_kscat = px.scatter(
+            cluster_df,
+            x="total_rs",
+            y=selected_col,
+            color="Segmen",
+            size="total_rs",
+            hover_name="nama",
+            hover_data={"kategori": True, selected_col: ":.2f", "total_rs": True},
+            category_orders={"Segmen": sorted(cluster_df["Segmen"].unique())},
+            labels={
+                "total_rs": "Total Rumah Sakit (RSU + RSK)",
+                selected_col: f"Rasio {selected_label} (per 100.000 pddk)",
+            },
+            height=450,
+        )
+        fig_kscat.update_layout(legend=dict(orientation="h", y=-0.15))
+        st.plotly_chart(fig_kscat, use_container_width=True)
+
+    # Ringkasan Profil Rata-rata per Klaster
+    st.markdown("**Profil Rata-Rata Setiap Klaster**")
+    profil_df = (
+        cluster_df.groupby("Segmen")[fitur_kmeans]
+        .mean()
+        .round(2)
+        .reset_index()
+    )
+    jumlah_anggota = cluster_df.groupby("Segmen")["nama"].count().reset_index(name="Jumlah Wilayah")
+    profil_df = pd.merge(jumlah_anggota, profil_df, on="Segmen")
+    profil_df = profil_df.rename(columns={
+        "rasio_perawat": "Perawat",
+        "rasio_bidan": "Bidan",
+        "rasio_kesmas": "Kesmas",
+        "rasio_kefarmasian": "Kefarmasian",
+        "rasio_per_1000_satusehat": "Spesialis (SATUSEHAT)",
+        "total_rs": "Rata-rata RS",
+    })
+    st.dataframe(profil_df, use_container_width=True, hide_index=True)
+
+    # Daftar Anggota Wilayah per Klaster
+    st.markdown("**Daftar Kabupaten/Kota per Klaster**")
+    for seg in sorted(cluster_df["Segmen"].unique()):
+        anggota = sorted(cluster_df[cluster_df["Segmen"] == seg]["nama"].tolist())
+        with st.expander(f"{seg} ({len(anggota)} wilayah)"):
+            st.write(", ".join(anggota))
 
 with tab3:
     st.subheader("Data Gabungan Kesehatan Jawa Timur (Rasio per 100.000 Penduduk)")
